@@ -45,6 +45,15 @@
         'readonly' => true]) ?>
 </div>
 <div class="col-12">
+    <?= form_label('Kode Kupon', 'kupon_code', ['class' => 'form-label']) ?>
+    <?= form_input([
+        'name'        => 'kupon_code',
+        'id'          => 'kupon_code',
+        'class'       => 'form-control',
+        'placeholder' => 'Masukkan kode kupon (opsional)']) ?>
+    <small class="text-muted">Tersedia: <?= implode(', ', $daftar_kupon ?? []) ?></small>
+</div>
+<div class="col-12">
     <?= form_submit(
         'submit',
         'Buat Pesanan',
@@ -79,14 +88,34 @@
           endforeach;
       endif;
       ?>
-      <tr>
+<tr>
           <td colspan="2"></td>
           <td>Subtotal</td>
           <td><?= number_to_currency($total, 'IDR') ?></td>
       </tr>
+      <tr class="text-danger">
+          <td colspan="2"></td>
+          <td>Diskon Kupon</td>
+          <td><span id="diskon_kupon">-IDR 0</span></td>
+      </tr>
       <tr>
           <td colspan="2"></td>
-          <td>Total</td>
+          <td>PPN (12%)</td>
+          <td><span id="ppn"><?= number_to_currency(0, 'IDR') ?></span></td>
+      </tr>
+      <tr>
+          <td colspan="2"></td>
+          <td>Biaya Admin</td>
+          <td><span id="biaya_admin"><?= number_to_currency(0, 'IDR') ?></span></td>
+      </tr>
+      <tr class="text-success fw-bold">
+          <td colspan="2"></td>
+          <td>Subtotal (+PPN+Admin-Kupon)</td>
+          <td><span id="subtotal_penyesuaian"><?= number_to_currency($total, 'IDR') ?></span></td>
+      </tr>
+      <tr class="fw-bold">
+          <td colspan="2"></td>
+          <td>Grand Total (incl. Ongkir)</td>
           <td><span id="total"><?= number_to_currency($total, 'IDR') ?></span></td>
       </tr>
   </tbody>
@@ -100,15 +129,62 @@
 $(document).ready(function() {
     let ongkir = 0;
     let subtotal = <?= $total ?>;
-    hitungTotal();
+
+    // daftar kupon yang berlaku (harus sinkron dengan app/Helpers/TransaksiHelper.php)
+    const daftarKupon = {
+        'HEMAT20': 0.20,
+        'HEMAT30': 0.30,
+        'MEMBER25': 0.25
+    };
+
+    function formatIDR(angka) {
+        return `IDR ${Math.round(angka).toLocaleString('id-ID')}`;
+    }
+
+    function hitungBiayaAdmin(totalHarga) {
+        let tarif;
+        if (totalHarga <= 15000000) {
+            tarif = 0.005;
+        } else if (totalHarga <= 35000000) {
+            tarif = 0.007;
+        } else {
+            tarif = 0.009;
+        }
+        return totalHarga * tarif;
+    }
+
+    function hitungDiskonKupon(totalHarga, kodeKupon) {
+        const kode = (kodeKupon || '').trim().toUpperCase();
+        if (!kode || !daftarKupon.hasOwnProperty(kode)) {
+            return 0;
+        }
+        return totalHarga * daftarKupon[kode];
+    }
 
     function hitungTotal() {
-        let total = subtotal + ongkir;
+        let kodeKupon = $("#kupon_code").val();
+
+        let ppn = subtotal * 0.12;
+        let biayaAdmin = hitungBiayaAdmin(subtotal);
+        let diskonKupon = hitungDiskonKupon(subtotal, kodeKupon);
+
+        let subtotalPenyesuaian = subtotal - diskonKupon + ppn + biayaAdmin;
+        let total = subtotalPenyesuaian + ongkir;
 
         $("#ongkir").val(ongkir);
-        $("#total").text(`IDR ${total.toLocaleString('id-ID')}`);
+        $("#ppn").text(formatIDR(ppn));
+        $("#biaya_admin").text(formatIDR(biayaAdmin));
+        $("#diskon_kupon").text(`-${formatIDR(diskonKupon)}`);
+        $("#subtotal_penyesuaian").text(formatIDR(subtotalPenyesuaian));
+        $("#total").text(formatIDR(total));
         $("#total_harga").val(total);
     }
+
+    $("#kupon_code").on('input', function() {
+        hitungTotal();
+    });
+
+    hitungTotal();
 
 	$('#kelurahan').select2({
 	    placeholder: 'Cari daerah tujuan',

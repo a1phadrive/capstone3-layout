@@ -16,12 +16,14 @@ class TransaksiController extends BaseController
     protected $transactionDetailModel;
 
     public function __construct()
-    {
-        helper(['number', 'form']);
-        $this->cart = service('cart');
-        $this->transactionModel = new TransactionModel();
-        $this->transactionDetailModel = new TransactionDetailModel(); 
-    }
+{
+    helper(['number', 'form']);
+    require_once APPPATH . 'Helpers/TransaksiHelper.php';
+    $this->cart = service('cart');
+    $this->transactionModel = new TransactionModel();
+    $this->transactionDetailModel = new TransactionDetailModel(); 
+}
+
     public function index()
 {  
     $data = [
@@ -107,9 +109,9 @@ public function checkout()
         'items' => $this->cart->contents(),
         'total' => $this->cart->total(),
         'response' => $response,
-'response2' => $response2
+        'response2' => $response2,
+        'daftar_kupon' => ['HEMAT20', 'HEMAT30', 'MEMBER25']
     ];
-
     return view('v_checkout', $data);
 }
 
@@ -195,21 +197,36 @@ public function buy()
     $db = \Config\Database::connect();
     $db->transStart(); 
 
-    $subtotal = 0;
+$subtotal = 0;
     foreach ($cartItems as $item) {
         $subtotal += $item['qty'] * $item['price'];
     }
 
-    $ongkir = (int) $this->request->getPost('ongkir');
+    $ongkir     = (int) $this->request->getPost('ongkir');
+    $kuponInput = strtoupper(trim((string) $this->request->getPost('kupon_code')));
+
+    // hitung semua komponen tambahan berdasarkan total harga pembelian (subtotal, belum termasuk ongkir)
+    $ppn         = hitung_ppn($subtotal);
+    $biayaAdmin  = hitung_biaya_admin($subtotal);
+    $diskonKupon = hitung_diskon_kupon($subtotal, $kuponInput);
+
+    // kode kupon hanya disimpan jika valid (diskon > 0), selain itu dianggap tidak digunakan
+    $kuponDipakai = $diskonKupon > 0 ? $kuponInput : null;
+
+    $grandTotal = $subtotal - $diskonKupon + $ppn + $biayaAdmin + $ongkir;
 
     $transaction = [
-        'username'    => $this->request->getPost('username'),
-        'alamat'      => $this->request->getPost('alamat'),
-        'ongkir'      => $ongkir,
-        'total_harga' => $subtotal + $ongkir,
-        'status'      => 0, 
+        'username'     => $this->request->getPost('username'),
+        'alamat'       => $this->request->getPost('alamat'),
+        'ongkir'       => $ongkir,
+        'total_harga'  => $grandTotal,
+        'status'       => 0,
+        'ppn'          => $ppn,
+        'biaya_admin'  => $biayaAdmin,
+        'kupon_code'   => $kuponDipakai,
+        'diskon_kupon' => $diskonKupon,
     ];
-
+    
     // insert transaction
     if (!$this->transactionModel->insert($transaction)) {
         $db->transRollback();
